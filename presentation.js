@@ -1,0 +1,135 @@
+const $ = selector => document.querySelector(selector);
+const film = $('#film');
+const video = $('video');
+$('#watch').onclick = () => {
+  film.showModal();
+  if (!video.src) video.src = 'implantes.mp4';
+  video.play().catch(() => video.controls = true);
+};
+film.onclose = () => video.pause();
+
+const consentKey = 'dilecta-pixel-v1';
+let consent;
+try { consent = localStorage.getItem(consentKey); } catch {}
+function setConsent(value) {
+  consent = value;
+  $('#consent').hidden = true;
+  try { localStorage.setItem(consentKey, value); } catch {}
+  if (value !== 'yes') {
+    window.fbq?.('consent', 'revoke');
+    return;
+  }
+  if (window.fbq) {
+    window.fbq('consent','grant');
+    return;
+  }
+  const pixel = window.fbq = function() {
+    if (pixel.callMethod) pixel.callMethod.apply(pixel, arguments);
+    else pixel.queue.push(arguments);
+  };
+  window._fbq = pixel;
+  pixel.queue = [];
+  pixel.push = pixel;
+  pixel.loaded = true;
+  pixel.version = '2.0';
+  const script = document.createElement('script');
+  script.async = true;
+  script.src = 'https://connect.facebook.net/en_US/fbevents.js';
+  document.head.append(script);
+  pixel('set','autoConfig',false,'1823742978883295');
+  pixel('init','1823742978883295');
+  pixel('track','PageView');
+}
+if (consent) setConsent(consent);
+else $('#consent').hidden = false;
+document.querySelectorAll('[data-choice]').forEach(button => {
+  button.onclick = () => setConsent(button.dataset.choice);
+});
+const settings = $('#settings');
+$('#privacy').onclick = () => {
+  settings.returnValue = '';
+  settings.showModal();
+};
+settings.onclose = () => {
+  if (settings.returnValue) setConsent(settings.returnValue);
+};
+
+const questions = [
+  ['O que você gostaria de resolver?', ['Repor um dente', 'Repor vários dentes', 'Trocar a dentadura por dentes fixos', 'Entender minhas opções']],
+  ['Quando gostaria de começar?', ['Assim que possível', 'Nos próximos três meses', 'Ainda estou pesquisando']],
+  ['Como prefere planejar o investimento?', ['Buscar opções de parcelamento', 'Avaliar um investimento intermediário', 'Conhecer opções premium']]
+];
+const answers = [];
+let step = 0;
+const form = $('#contact');
+const back = $('#back');
+const statusText = $('#status');
+function render() {
+  const question = questions[step];
+  $('#count').textContent = question ? 'Pergunta ' + (step + 1) + ' de 3' : 'Contato';
+  $('progress').value = Math.min(step + 1, 3);
+  $('#question').textContent = question ? question[0] : 'Como podemos falar com você?';
+  form.hidden = Boolean(question);
+  back.hidden = step === 0;
+  $('#choices').replaceChildren();
+  question?.[1].forEach((option, index) => {
+    const button = document.createElement('button');
+    button.textContent = option;
+    button.onclick = () => {
+      answers[step] = index;
+      step++;
+      render();
+      $('#question').focus();
+    };
+    $('#choices').append(button);
+  });
+}
+back.onclick = () => {
+  step--;
+  render();
+  $('#question').focus();
+};
+render();
+const phone = form.elements.telefone;
+phone.oninput = () => phone.setCustomValidity('');
+const webhook = 'https://script.google.com/macros/s/AKfycbzdRCC89VHHfkNgQXwEEP_5b_XhxBhBvf2qDg2BdTEN8NdW9JKBD7JjSSSfavlytjv5IA/exec';
+form.onsubmit = async event => {
+  event.preventDefault();
+  const submit = form.querySelector('button');
+  if (step !== 3 || submit.disabled || form.elements.website.value) return;
+  const number = phone.value.replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/,'');
+  if (!/^[1-9]\d\d{8,9}$/.test(number)) {
+    phone.setCustomValidity('Confira o telefone com DDD.');
+    phone.reportValidity();
+    return;
+  }
+  const data = new FormData(form);
+  data.set('telefone', number);
+  data.set('procedimento', answers[0] === 2 ? 'Prótese protocolo sobre implantes' : 'Implantes dentários');
+  data.set('investimento', ['parcelamento','intermediario','premium'][answers[2]]);
+  data.set('origem', ['Landing page de implantes', questions[0][1][answers[0]], questions[1][1][answers[1]]].join(' · '));
+  if (consent === 'yes') data.set('medicao','on');
+  submit.disabled = back.disabled = true;
+  statusText.textContent = 'Enviando…';
+  try {
+    await fetch(webhook, {method:'POST', mode:'no-cors', body:data, credentials:'omit', referrerPolicy:'no-referrer'});
+    form.reset();
+    $('#steps').hidden = true;
+    $('#done').hidden = false;
+    $('#done').focus();
+  } catch {
+    statusText.textContent = 'Falha de conexão. Tente novamente ou fale conosco pelo WhatsApp.';
+    submit.disabled = back.disabled = false;
+  }
+};
+const views = document.querySelectorAll('[data-view]');
+views.forEach(button => {
+  button.onclick = () => {
+    $('.gallery').dataset.view = button.dataset.view;
+    views.forEach(option => option.setAttribute('aria-pressed', String(option === button)));
+    document.querySelectorAll('.gallery img').forEach((photo, index) => {
+      const label = {both:'Antes e depois', before:'Antes', after:'Depois'};
+      photo.alt = label[button.dataset.view] + ' do tratamento, caso ' + (index + 1);
+    });
+  };
+});
