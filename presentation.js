@@ -167,7 +167,14 @@ function startDilectaMetrics(page) {
     if (button) {
       const uid = Array.from(crypto.getRandomValues(new Uint8Array(16)), n=>n.toString(16).padStart(2,'0')).join('');
       const body = new URLSearchParams({tipo:'clique_v1',pagina:page,botao:button,medicao:'on',uid});
-      fetch(webhook, {method:'POST',mode:'no-cors',credentials:'omit',referrerPolicy:'no-referrer',keepalive:true,body}).catch(()=>{});
+      const send = () => fetch(webhook, {method:'POST',mode:'no-cors',credentials:'omit',referrerPolicy:'no-referrer',keepalive:true,body});
+      send().catch(() => {
+        const retry = () => {
+          if (consent === 'yes' && !window['ga-disable-' + id]) send().catch(()=>{});
+        };
+        if (navigator.onLine) setTimeout(retry, 1200);
+        else window.addEventListener('online', retry, {once:true});
+      });
       record(button);
     }
     if (e.target.closest('#choices button')) {
