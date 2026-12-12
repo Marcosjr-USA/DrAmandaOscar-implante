@@ -1,3 +1,41 @@
+
+// Totais próprios: somente página e nome de evento, sem identificadores.
+(function daily(pagina,url){
+  const seen = new Set();
+  function sum(evento,once=false){
+    if(once && seen.has(evento))return;
+    seen.add(evento);
+    const body=new URLSearchParams({tipo:'total_v2',pagina,evento});
+    fetch(url,{method:'POST',mode:'no-cors',credentials:'omit',referrerPolicy:'no-referrer',keepalive:true,body}).catch(()=>{});
+  }
+  document.addEventListener('click',e=>{
+    const a=e.target.closest('a[href]');
+    if(a?.hostname==='wa.me')sum(a.matches('.whatsapp,.whatsapp-float')?'whatsapp_flutuante':'whatsapp');
+    if(a?.hostname==='app.simplesdental.com')sum('agendamento');
+  },true);
+  const video=document.querySelector('video');
+  if(video){
+    video.addEventListener('playing',()=>sum('video',true));
+    if(!video.paused && video.readyState>=3)sum('video',true);
+  }
+  let last='';
+  const list=['.hero','.manifesto','.benefits','.results','.reviews','.journey','#avaliacao','.payment','#casos','#duvidas','.final-cta,.end'].map(x=>document.querySelector(x));
+  function read(){
+    if(document.hidden)return;
+    sum('acesso',true);
+    list.forEach((el,i)=>{
+      const r=el?.getBoundingClientRect();
+      if(r && r.top<=innerHeight/2 && r.bottom>innerHeight/2){
+        last=['inicio','tratamento','beneficios','resultados','avaliacoes','etapas','questionario','pagamento','casos','duvidas','final'][i];
+        sum('viu_'+last,true);
+      }
+    });
+  }
+  read();
+  setInterval(read,1500);
+  document.addEventListener('visibilitychange',read);
+  window.addEventListener('pagehide',()=>{if(last)sum('ultima_'+last,true)});
+})('implante','https://script.google.com/macros/s/AKfycbzdRCC89VHHfkNgQXwEEP_5b_XhxBhBvf2qDg2BdTEN8NdW9JKBD7JjSSSfavlytjv5IA/exec');
 const $ = selector => document.querySelector(selector);
 const film = $('#film');
 const video = $('video');
@@ -164,19 +202,7 @@ function startDilectaMetrics(page) {
     const button = a?.hostname === 'wa.me'
       ? (a.matches('.whatsapp,.whatsapp-float') ? 'whatsapp_flutuante' : 'whatsapp')
       : a?.hostname === 'app.simplesdental.com' ? 'agendamento' : '';
-    if (button) {
-      const uid = Array.from(crypto.getRandomValues(new Uint8Array(16)), n=>n.toString(16).padStart(2,'0')).join('');
-      const body = new URLSearchParams({tipo:'clique_v1',pagina:page,botao:button,medicao:'on',uid});
-      const send = () => fetch(webhook, {method:'POST',mode:'no-cors',credentials:'omit',referrerPolicy:'no-referrer',keepalive:true,body});
-      send().catch(() => {
-        const retry = () => {
-          if (consent === 'yes' && !window['ga-disable-' + id]) send().catch(()=>{});
-        };
-        if (navigator.onLine) setTimeout(retry, 1200);
-        else window.addEventListener('online', retry, {once:true});
-      });
-      record(button);
-    }
+    if (button) record(button);
     if (e.target.closest('#choices button')) {
       record('inicio_formulario',true);
       record('etapa_' + (step + 1),true);
