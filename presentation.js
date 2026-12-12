@@ -8,11 +8,13 @@ $('#watch').onclick = () => {
 };
 film.onclose = () => video.pause();
 
-const consentKey = 'dilecta-pixel-v1';
+const consentKey = 'dilecta-medicao-v2';
 let consent;
 try { consent = localStorage.getItem(consentKey); } catch {}
 function setConsent(value) {
   consent = value;
+  window['ga-disable-G-TT9HKR2DH5'] = value !== 'yes';
+  if(value === 'yes' && document.querySelector('#consent [data-ga]')) startDilectaMetrics('implante');
   $('#consent').hidden = true;
   try { localStorage.setItem(consentKey, value); } catch {}
   if (value !== 'yes') {
@@ -112,6 +114,7 @@ form.onsubmit = async event => {
   submit.disabled = back.disabled = true;
   statusText.textContent = 'Enviando…';
   try {
+    if (consent === 'yes') window.gtag?.('event','implante_tentativa_envio');
     await fetch(webhook, {method:'POST', mode:'no-cors', body:data, credentials:'omit', referrerPolicy:'no-referrer'});
     form.reset();
     $('#steps').hidden = true;
@@ -133,3 +136,67 @@ views.forEach(button => {
     });
   };
 });
+
+// Medição agregada após consentimento. Nunca ler os valores dos campos.
+function startDilectaMetrics(page) {
+  const id = 'G-TT9HKR2DH5';
+  window['ga-disable-' + id] = false;
+  if (window.dilectaStarted) return;
+  window.dilectaStarted = true;
+  window.dataLayer = window.dataLayer || [];
+  window.gtag = function(){ window.dataLayer.push(arguments); };
+  const clean = location.origin + location.pathname;
+  window.gtag('js', new Date());
+  window.gtag('config', id, {page_location:clean, page_referrer:document.referrer.split(/[?#]/)[0], allow_google_signals:false, allow_ad_personalization_signals:false});
+  const tag = document.createElement('script');
+  tag.async = true;
+  tag.src = 'https://www.googletagmanager.com/gtag/js?id=' + id;
+  document.head.appendChild(tag);
+  const seen = new Set();
+  function record(name, once=false) {
+    if (window['ga-disable-' + id] || (once && seen.has(name))) return;
+    seen.add(name);
+    window.gtag('event', page + '_' + name, {send_to:id,page_location:clean});
+  }
+  document.addEventListener('click', e => {
+    const a = e.target.closest('a[href]');
+    if (a?.hostname === 'wa.me') record(a.matches('.whatsapp,.whatsapp-float') ? 'whatsapp_flutuante' : 'whatsapp');
+    if (a?.hostname === 'app.simplesdental.com') record('agendamento');
+    if (e.target.closest('#choices button')) {
+      record('inicio_formulario',true);
+      record('etapa_' + (step + 1),true);
+    }
+  },true);
+  const lead = document.querySelector('#contact,#lead-form');
+  lead?.addEventListener('input', () => record('inicio_formulario',true));
+  document.querySelectorAll('details').forEach((d,i)=>d.addEventListener('toggle',()=>{
+    if(d.open) record('duvida_' + (i+1));
+  }));
+  const v = document.querySelector('video');
+  if(v && !v.autoplay) {
+    v.addEventListener('playing',()=>record('video_inicio',true));
+    v.addEventListener('timeupdate',()=>{
+      for (const n of [25,50,75]) if(v.duration && v.currentTime/v.duration >= n/100) record('video_'+n,true);
+    });
+    v.addEventListener('ended',()=>record('video_100',true));
+  }
+  const blocks = ['.hero','.manifesto','.benefits','.results','.reviews','.journey','#avaliacao','.payment','#casos','#duvidas','.final-cta,.end'];
+  let last = '';
+  function measure() {
+    if(document.hidden || window['ga-disable-' + id]) return;
+    const mid = innerHeight/2;
+    blocks.forEach((selector,i)=>{
+      const b = document.querySelector(selector)?.getBoundingClientRect();
+      if(b && b.top < mid && b.bottom >= mid) {
+        last = ['inicio','tratamento','beneficios','resultados','avaliacoes','etapas','questionario','pagamento','casos','duvidas','final'][i];
+        record('viu_'+last,true);
+      }
+    });
+  }
+  const timer = setInterval(measure,1200);
+  measure();
+  window.addEventListener('pagehide',e=>{
+    if(last) record('ultima_'+last);
+    if(!e.persisted) clearInterval(timer);
+  });
+}
