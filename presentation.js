@@ -1,3 +1,22 @@
+const testeDilecta = new URLSearchParams(location.search).get('teste') === '1';
+const ignorarMetricas = testeDilecta || navigator.webdriver === true ||
+  /facebookexternalhit|facebot|meta-external|meta-webindexer|crawler|bot\b|spider|lighthouse|headlesschrome|preview|slurp|^WhatsApp/i.test(navigator.userAgent);
+if (testeDilecta) {
+  const aviso = document.createElement('div');
+  aviso.textContent = 'Modo de teste · Sem métricas ou envios';
+  aviso.setAttribute('role','status');
+  aviso.style.cssText='position:fixed;top:0;left:50%;transform:translateX(-50%);background:#164a40;color:white;padding:6px 10px;z-index:2147483647;font:13px sans-serif;pointer-events:none;text-align:center;width:max-content;max-width:95%';
+  document.body.append(aviso);
+  document.addEventListener('click', e => {
+    if(e.target.closest('a[href^="https://wa.me"],a[href^="https://app.simplesdental.com"]')){
+      e.preventDefault();
+      aviso.textContent='Teste · Clique simulado, sem redirecionamento';
+    }
+  },true);
+}
+function acaoValida(e){
+  return !ignorarMetricas && e.isTrusted && !document.hidden && !document.prerendering && e.button===0;
+}
 // Atribuição agregada por anúncio, sem cookies nem identificadores de visitantes.
 const origemAnuncio = (() => {
   const q = new URLSearchParams(location.search);
@@ -9,20 +28,26 @@ const origemAnuncio = (() => {
 })();
 function dadosCadastro(form){
   const fields = new FormData(form);
+  fields.set('medicao_v',ignorarMetricas?'ignorar':'3');
   for(const [k,v] of Object.entries(origemAnuncio)) fields.set(k,v);
   return fields;
 }
 
 // Totais por página e anúncio.
 (function daily(pagina,url){
+  if(ignorarMetricas)return;
   const seen = new Set();
   function sum(evento,once=false){
-    if(once && seen.has(evento))return;
-    seen.add(evento);
-    const body=new URLSearchParams({tipo:'total_v2',pagina,evento,...origemAnuncio});
+    const key=evento==='whatsapp_flutuante'?'whatsapp':evento;
+    if(once && seen.has(key))return;
+    const repetido=seen.has(key)?'1':'0';
+    seen.add(key);
+    const body=new URLSearchParams({tipo:'total_v3',pagina,evento,repetido,...origemAnuncio});
     fetch(url,{method:'POST',mode:'no-cors',credentials:'omit',referrerPolicy:'no-referrer',keepalive:true,body}).catch(()=>{});
   }
   document.addEventListener('click',e=>{
+    if(!acaoValida(e))return;
+    read();
     const a=e.target.closest('a[href]');
     if(a?.hostname==='wa.me')sum(a.matches('.whatsapp,.whatsapp-float')?'whatsapp_flutuante':'whatsapp');
     if(a?.hostname==='app.simplesdental.com')sum('agendamento');
@@ -35,7 +60,7 @@ function dadosCadastro(form){
   let last='';
   const list=['.hero','.manifesto','.benefits','.results','.reviews','.journey','#avaliacao','.payment','#casos','#duvidas','.final-cta,.end'].map(x=>document.querySelector(x));
   function read(){
-    if(document.hidden)return;
+    if(document.hidden || document.prerendering)return;
     sum('acesso',true);
     list.forEach((el,i)=>{
       const r=el?.getBoundingClientRect();
@@ -65,10 +90,11 @@ let consent;
 try { consent = localStorage.getItem(consentKey); } catch {}
 function setConsent(value) {
   consent = value;
+  if(ignorarMetricas){ $('#consent').hidden=true; return; }
   window['ga-disable-G-TT9HKR2DH5'] = value !== 'yes';
   if(value === 'yes' && document.querySelector('#consent [data-ga]')) startDilectaMetrics('implante');
   $('#consent').hidden = true;
-  try { localStorage.setItem(consentKey, value); } catch {}
+  try { if(!testeDilecta) localStorage.setItem(consentKey, value); } catch {}
   if (value !== 'yes') {
     window.fbq?.('consent', 'revoke');
     return;
@@ -149,6 +175,7 @@ phone.oninput = () => phone.setCustomValidity('');
 const webhook = 'https://script.google.com/macros/s/AKfycbzdRCC89VHHfkNgQXwEEP_5b_XhxBhBvf2qDg2BdTEN8NdW9JKBD7JjSSSfavlytjv5IA/exec';
 form.onsubmit = async event => {
   event.preventDefault();
+  if(testeDilecta){ statusText.textContent='Teste concluído. Nenhum cadastro enviado.'; return; }
   const submit = form.querySelector('button');
   if (step !== 3 || submit.disabled || form.elements.website.value) return;
   const number = phone.value.replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/,'');
@@ -191,6 +218,7 @@ views.forEach(button => {
 
 // Medição agregada após consentimento. Nunca ler os valores dos campos.
 function startDilectaMetrics(page) {
+  if(ignorarMetricas)return;
   const id = 'G-TT9HKR2DH5';
   window['ga-disable-' + id] = false;
   if (window.dilectaStarted) return;
@@ -216,7 +244,7 @@ function startDilectaMetrics(page) {
     const button = a?.hostname === 'wa.me'
       ? (a.matches('.whatsapp,.whatsapp-float') ? 'whatsapp_flutuante' : 'whatsapp')
       : a?.hostname === 'app.simplesdental.com' ? 'agendamento' : '';
-    if (button) record(button);
+    if (button && acaoValida(e)) record(button,true);
     if (e.target.closest('#choices button')) {
       record('inicio_formulario',true);
       record('etapa_' + (step + 1),true);
